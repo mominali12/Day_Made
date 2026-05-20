@@ -1,0 +1,19 @@
+{
+      "ddg-search": {
+          "command": "uvx",
+          "transport": "stdio",
+          "args": ["duckduckgo-mcp-server"]
+      },
+
+   
+      "calendar": {
+        "command": "npx",
+        "transport": "stdio",
+        "args": ["-y", "@cablate/mcp-google-calendar"],
+        "env": {
+          "GOOGLE_CALENDAR_ID": "",
+          "GOOGLE_CREDENTIALS_PATH": ""
+        },
+        "enabled": "true"
+      }
+}
