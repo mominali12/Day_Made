@@ -1,18 +1,22 @@
-from email.mime import text
 import os
 from time import time
 from dotenv import load_dotenv
+import re
+import asyncio
+
 
 from slack_bolt import App, SayStream, BoltContext, SetStatus
-
 from slack_sdk import WebClient
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
-import re
+from agent_old import make_agent
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from langgraph.prebuilt import create_react_agent
 import llm_functions
 
 load_dotenv()
 
+agent = make_agent()
 
 print("Loaded environment variables:")
 print(f"SLACK_DM_SOCKET_TOKEN: {os.getenv('SLACK_DM_SOCKET_TOKEN')}")
@@ -57,9 +61,8 @@ def command_hello(ack, respond, command):
     respond(response)
 
 @app.event('message')
-def handle_message_event(body, say):
-    print(f"Received a message event: {body}")
-    say(f"Received a message: {body['event']['text']}")
+def handle_message_event(body, logger):
+    logger.info(body)
 
 @app.event("app_mention")
 def handle_app_mention_event(
@@ -67,8 +70,12 @@ def handle_app_mention_event(
     event: dict, 
     context: BoltContext, 
     say_stream: SayStream, 
-    set_status: SetStatus
+    set_status: SetStatus,
+    ack
 ):
+    ack()
+    if event.get("subtype") == "bot_message":
+        return
     try:
         # Clean the input text
         text = event.get("text", "")
@@ -81,18 +88,38 @@ def handle_app_mention_event(
         set_status('is thinking...')
 
         # Initialize the Slack stream
-        stream = say_stream()
+        stream = say_stream(thread_ts=thread_ts)
 
         # Call your local Ollama stream function
         # It yields strings directly based on your logic: yield data.get("message", {}).get("content", "")
-        resp_stream = llm_functions.stream_local_response(
-            "llama3.1",
-            [{"role": "user", "content": cleaned_text}]
+        # resp_stream = llm_functions.stream_local_response(
+        #     "llama3.1",
+        #     [{"role": "user", "content": cleaned_text}]
+        # )
+        agent_response = agent.stream(
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": cleaned_text
+                    }
+                ]
+            },
+            stream_mode="messages",
+            version="v2"
         )
 
-        for content_chunk in resp_stream:
-            # Append the string chunk directly to Slack
-            stream.append(markdown_text=content_chunk)
+        for content_chunk in agent_response:
+            if content_chunk["type"] == "messages":
+                token, metadata = content_chunk["data"]
+            if (len(token.content_blocks) > 0):
+                if ((token.content_blocks[0].get('type', '') == "text")):
+                    if (token.content_blocks[0].get('text', '') != ""):
+                        stream.append(markdown_text=token.content_blocks[0].get('text', ''))
+
+        # for content_chunk in resp_stream:
+        #     # Append the string chunk directly to Slack
+        #     stream.append(markdown_text=content_chunk)
 
         # Finalize the stream
         stream.stop()
