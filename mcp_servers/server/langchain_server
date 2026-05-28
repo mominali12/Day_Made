@@ -1,0 +1,97 @@
+#!/usr/bin/env python
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from langgraph.prebuilt import create_react_agent
+import os 
+import asyncio
+from dotenv import load_dotenv
+import json 
+import mlflow
+from zoneinfo import ZoneInfo
+from datetime import datetime
+
+
+from langchain_ollama import ChatOllama
+
+load_dotenv()
+# For tracing using langsmith
+
+os.environ['LANGCHAIN_TRACING_V2']='false'
+#os.environ['LANGCHAIN_API_KEY']=os.getenv('langchain_api_key')
+
+llm = ChatOllama(
+    model="qwen/qwen3-32b",
+    temperature=0.6)
+
+with open("/Users/mominali/personal/learning/opencampus/LLMs_to_agenticAI/homework_repo/MCP_gmail/mcp_gmail_calender/mcp_config/mcp_servers_file.json", "r") as f:
+    mcp_config = json.load(f)
+    print(f"Loaded MCP config: {mcp_config}")
+
+client = MultiServerMCPClient(mcp_config)
+
+### Use when we need to trace on local devices or server without use of langsmith
+
+# mlflow.set_tracking_uri("http://127.0.0.1:5000")
+# mlflow.set_experiment('mlflow langchain v2')
+# mlflow.langchain.autolog()
+
+def make_tz_datetime(year, month, day, hour, minute):
+    # tz = ZoneInfo(tz_name)
+    return datetime(year, month, day, hour, minute)
+
+async def main():
+    tools = await client.get_tools()
+    tools = [tool for tool in tools if any(substring in tool.name for substring in ['search', 'create', 'get', 'delete'])]
+    for tool in tools:
+        print(f"Loaded tool: {tool.name} with description: {tool.description}")
+
+    agent = create_react_agent(
+        llm,
+        tools
+    )
+
+    # for tool in tools:
+    #     if tool.name == "create_event":
+    #         print(tool.args_schema)
+
+    for tool in tools:
+        if tool.name == "create_event":
+            tz_name = (
+                mcp_config
+                .get("calendar", {})
+                .get("env", {})
+                .get("GOOGLE_TIME_ZONE", "UTC")
+            )
+
+            print(f"Timezone from config: {tz_name}")
+
+            start = make_tz_datetime(2026, 5, 20, 11, 0)
+            end   = make_tz_datetime(2026, 5, 20, 13, 0)
+
+            print(f"Invoking create_event tool with start time {start} and end time {end} in timezone {tz_name}")
+
+            result = await tool.ainvoke({
+                "summary": "Car dajsdlasdl Checkup",
+                "description": "Vehicle maintenance appointment",
+                "startTime": start.isoformat(),
+                "endTime": end.isoformat(),
+            })
+
+            print(f"Result of create_event tool invocation: {result}")
+    # print("Langchain Chat Agent: Hello! Type 'exit' or 'quit' to end the conversation.")
+    # while True:
+    #     user_input = input("You: ")
+    #     if user_input.lower() in ["exit", "quit"]:
+    #         print("Langchain Chat Agent: Goodbye!")
+    #         break
+        
+    #     response = await agent.ainvoke(
+    #         {"messages": [{"role": "user", "content": user_input}]}
+    #     )
+    #     for msg in response["messages"]:
+    #         print("\n================")
+    #         print(type(msg).__name__)
+    #         print(msg)
+    #     print("\n================\n\n")
+    #     print("Langchain Chat Agent:", response["messages"][-1].content)
+
+asyncio.run(main())
