@@ -1,6 +1,5 @@
-from typing import Callable
+from datetime import datetime
 
-from slack_sdk import WebClient
 from slack_sdk.web.async_client import AsyncWebClient
 from slack_bolt.context import BoltContext
 from slack_bolt.context.async_context import AsyncBoltContext, AsyncSayStream, AsyncSetStatus
@@ -134,9 +133,11 @@ def register_async_handlers(app):
         stream = await say_stream(thread_ts=thread_ts)
 
         try:
+            # print(f'\n\n\ndate and time of event: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}')
+            current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            text = text + f"\nCurrent time is {current_time}"
             print(f"Invoking async agent with text: {text}")
             agent_response = await runner.stream_async_agent_response(text)
-            print(f"Received agent response stream: {agent_response}")
             seen_text = set()
 
             async for chunk in agent_response:
@@ -178,6 +179,7 @@ def register_async_handlers(app):
                 await stream.stop()
 
         except Exception as e:
+            print(f"DEBUG: channel_id={context.channel_id}, thread_ts={event.get('ts')}, error={e}")
             await client.chat_postMessage(
                 channel=context.channel_id,
                 text=f":warning: Error: {e}",
