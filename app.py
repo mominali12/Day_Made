@@ -1,3 +1,4 @@
+import asyncio
 from slack_service.app import async_slack_app
 from slack_service.handlers import register_async_handlers
 from slack_bolt.adapter.socket_mode.async_handler import AsyncSocketModeHandler
@@ -26,6 +27,5 @@ async def main():
     await handler.start_async()
 
 if __name__ == "__main__":
-    import asyncio
 
     asyncio.run(main())

@@ -6,11 +6,19 @@ from langchain.agents.middleware import (
     ModelResponse,
 )
 
+from pydantic import BaseModel, Field
+from langchain.agents.structured_output import ToolStrategy
+import agent_service.agent_utils as agent_utils
+import json
+
+
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
 from mcp_servers.tools.tool_handlers import get_weather
 
 import json 
+
+from datetime import datetime
 
 basic_model = ChatOllama(model="qwen3:0.6b")
 advanced_model = ChatOllama(model="llama3.1")
@@ -20,12 +28,18 @@ with open("/Users/mominali/personal/learning/opencampus/LLMs_to_agenticAI/homewo
     mcp_config = json.load(f)
     print(f"Loaded MCP config: {mcp_config}")
 
+class AnswerInfo(BaseModel):
+    status: str = Field(description="The name of the person")
+    response: str = Field(description="The name of the person")
+    error: str = Field(description="The name of the person")
+
 
 @wrap_model_call
 async def dynamic_model_selection(request: ModelRequest, handler) -> ModelResponse:
     """Choose model based on conversation complexity."""
 
     message_count = len(request.state["messages"])
+    print(f"\n\n{'|'*50}Model selection middleware: message count = {message_count}{'|'*50}\n\n")
 
     if message_count > 10:
         model = advanced_model
@@ -49,15 +63,20 @@ async def make_async_agent():
     client = MultiServerMCPClient(mcp_config)
 
     tools = await client.get_tools()
+    for tool in tools:
+      print("\n====================")
+      print("Tool:", tool.name)
+      print(json.dumps(tool.args_schema, indent=2))
+
     tools = [tool for tool in tools if any(substring in tool.name for substring in ['search', 'create', 'get', 'delete'])]
     for tool in tools:
         print(f"Loaded tool: {tool.name}")
     
-    sys_prompt = """
-* You are an intelligent scheduling assistant powered by a Llama-based LLM with access to Google Calendar through MCP tools.
+    sys_prompt = f"""
+* You are an intelligent scheduling assistant powered by a Llama-based LLM with access to Google Calendar, and duck-duckgo online search through MCP tools.
 
 * Your responsibilities include:
-
+  * Searching for information to assist with scheduling decisions
   * Creating calendar events
   * Updating events
   * Deleting events
@@ -185,6 +204,32 @@ async def make_async_agent():
   * What action was taken
   * Which event was affected
   * Whether the operation succeeded or failed
+
+* Tool Requirements
+
+create_event requires:
+  - summary
+  - startTime
+  - endTime
+
+update_event requires:
+  - eventId
+
+delete_event requires:
+  - eventId
+
+Never call a calendar tool if any required field is missing.
+
+Instead:
+  - Ask the user for the missing information.
+  - Wait for the user's response.
+  - Then call the tool.
+
+Never guess required values.  
+
+* When calling calendar tools, always use ISO 8601 format for times: YYYY-MM-DDTHH:MM:SS
+* Today's date is {datetime.now().strftime('%Y-%m-%d')}. Always resolve relative dates like 'tomorrow' or 'next Friday' to absolute dates before calling any tool.
+* The user's timezone is Europe/Berlin (UTC+2).  
 """
 
     agent = create_agent(
@@ -192,5 +237,6 @@ async def make_async_agent():
         tools=tools,
         system_prompt=sys_prompt,
         middleware=[dynamic_model_selection],
+        response_format=ToolStrategy(AnswerInfo),
     )
     return agent
