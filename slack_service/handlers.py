@@ -106,7 +106,7 @@ def register_async_handlers(app):
 
     @app.event("message")
     async def log_message_event(body, logger):
-        print(f"{'x'*100}\nReceived message event: {body}\n{'x'*100}")
+        print(f"\n\n{'x'*100}\nReceived message event: {body}\n{'x'*100}\n\n")
         logger.info(body)
 
     @app.event("app_mention")
